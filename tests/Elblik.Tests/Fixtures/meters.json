@@ -1,0 +1,16 @@
+{
+  "result": [
+    {
+      "meteringPointId": "000000000000000001",
+      "typeOfMP": "E17",
+      "hasRelation": true,
+      "streetName": "Example street",
+      "cityName": "Example city"
+    },
+    {
+      "meteringPointId": "000000000000000002",
+      "typeOfMP": "E18",
+      "hasRelation": false
+    }
+  ]
+}

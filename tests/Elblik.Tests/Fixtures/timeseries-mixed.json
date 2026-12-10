@@ -1,0 +1,59 @@
+{
+  "result": [
+    {
+      "id": "000000000000000001",
+      "success": true,
+      "errorCode": 0,
+      "MyEnergyData_MarketDocument": {
+        "mRID": "synthetic-doc",
+        "period.timeInterval": {
+          "start": "2026-03-29T00:00:00Z",
+          "end": "2026-03-29T01:00:00Z"
+        },
+        "TimeSeries": [
+          {
+            "mRID": "000000000000000001",
+            "businessType": "A04",
+            "measurement_Unit.name": "KWH",
+            "Period": [
+              {
+                "resolution": "PT15M",
+                "timeInterval": {
+                  "start": "2026-03-29T00:00:00Z",
+                  "end": "2026-03-29T01:00:00Z"
+                },
+                "Point": [
+                  {
+                    "position": "1",
+                    "out_Quantity.quantity": "1.234",
+                    "out_Quantity.quality": "A04"
+                  },
+                  {
+                    "position": "2",
+                    "out_Quantity.quantity": null,
+                    "out_Quantity.quality": "A02"
+                  },
+                  {
+                    "position": "3",
+                    "out_Quantity.quantity": "0.123",
+                    "out_Quantity.quality": "A03"
+                  },
+                  {
+                    "position": "4",
+                    "out_Quantity.quantity": "0.002",
+                    "out_Quantity.quality": "NEW_CODE"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "000000000000000002",
+      "success": false,
+      "errorCode": 20010
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "result": [
+    {
+      "id": "000000000000000001",
+      "success": true,
+      "errorCode": 0,
+      "result": {
+        "meteringPointId": "000000000000000001",
+        "typeOfMP": "E17",
+        "energyTimeSeriesMeasureUnit": "KWH",
+        "meterReadingOccurrence": "PT15M"
+      }
+    }
+  ]
+}

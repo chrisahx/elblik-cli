@@ -1,0 +1,35 @@
+{
+  "result": [
+    {
+      "id": "000000000000000001",
+      "success": true,
+      "errorCode": 0,
+      "result": {
+        "meteringPointId": "000000000000000001",
+        "subscriptions": [
+          {
+            "priceId": "fixture-subscription",
+            "name": "Synthetic subscription",
+            "price": 1.25,
+            "quantity": 1,
+            "periodType": "DAY"
+          }
+        ],
+        "tariffs": [
+          {
+            "priceId": "fixture-tariff",
+            "name": "Synthetic tariff",
+            "periodType": "HOUR",
+            "prices": [
+              {
+                "position": "1",
+                "price": 0.123
+              }
+            ]
+          }
+        ],
+        "fees": []
+      }
+    }
+  ]
+}
