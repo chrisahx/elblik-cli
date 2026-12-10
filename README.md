@@ -66,19 +66,54 @@ local credentials only; an environment override remains active until unset.
 
 EF Core SQLite is **not encrypted**. Only the credential payload (both tokens)
 is AES-256-GCM encrypted with fresh nonce and versioned authenticated purpose.
-Expiry metadata and key-provider identifier are plaintext. One credential row,
-no meter/history cache. Migrations and credential renewal run under a short
-cross-process lock, reloading state after lock acquisition.
+Expiry metadata, key-provider identifier, file config root, and pending-cleanup
+markers are plaintext. One credential row, no meter/history cache. Setup,
+migrations, renewal, and logout share a cross-process lock, including the bounded
+token exchange; commands reload state after acquiring it.
 
-A random 32-byte key is stored using Latchkey's OS-native backend:
-Windows Credential Manager; macOS Keychain; Linux Secret Service
-(`libsecret-1`, unlocked keyring and session D-Bus). The package documents both
-architectures on these OSes; native-store integration on all release runners
-still needs verification. No file/plaintext fallback is configured.
+For a new saved login, a supplied `ELBLIK_ENCRYPTION_KEY` must be valid base64
+encoding **32 bytes** (even an empty override is an error). Otherwise Elblik
+prefers a random key in Latchkey's OS-native backend: Windows Credential Manager,
+macOS Keychain, or Linux Secret Service (`libsecret-1`, unlocked keyring and
+session D-Bus). If the vault is unavailable, locked, or cannot persist a usable
+key, setup automatically falls back to a private file key—no provisioning needed
+on a headless host. Cancellation does not trigger fallback.
 
-Headless hosts can supply a base64-encoded **32-byte** `ELBLIK_ENCRYPTION_KEY`
-from a secret manager, or use stateless tokens. Keep the original key:
-losing/changing it prevents decryption. Never put it beside the SQLite database.
+File keys live outside the database directory:
+- Linux: `$XDG_CONFIG_HOME/elblik/keys/<store-id>.key` when XDG_CONFIG_HOME is
+  absolute; otherwise `~/.config/elblik/keys/<store-id>.key`.
+- macOS: `~/Library/Application Support/elblik-cli/keys/<store-id>.key`.
+- Windows: `%LOCALAPPDATA%/elblik-cli/keys/<store-id>.key`.
+
+Dedicated directories/files require user ownership and Unix `0700`/`0600` modes
+or current-user-only Windows ACLs. Unsafe entries, links, non-regular files and
+partial keys are rejected, not repaired or overwritten. A valid orphan key can
+be reused if a previous setup was interrupted. Inspect and explicitly remove an
+unreferenced invalid orphan before retrying; never delete a key needed by another
+saved database. There is no key-directory switch. The saved config root remains
+in use even if XDG_CONFIG_HOME later changes.
+
+**File-key protection is weaker than an OS vault.** The first successful file-key
+login warns once. User permissions protect the key; anyone with both the key and
+database can decrypt the tokens. A separate path is not a security boundary.
+Bundling both artifacts in one backup removes protection against database-only
+disclosure. Back up the original key separately, protect both backups, and restore
+the exact original key with private permissions. External keys should come from
+a secret manager, never beside the database. Stateless tokens are another option.
+
+Existing credentials load only their recorded provider—no fallback, regeneration,
+or implicit migration. A missing/wrong key requires unlocking the vault or
+restoring the original key. To deliberately discard unrecoverable credentials,
+run `auth logout`, resolve any pending cleanup, then `auth set-token` with a valid
+portal refresh token. Replacement first decrypts the saved payload and validates
+the new token; failure preserves the credential.
+
+The store ID hashes the canonical absolute database path, not ELBLIK_DATA_DIR's
+literal spelling. Ordinary dot/relative aliases share an identity; linked/reparse
+paths and unsupported case-sensitive Windows locations are refused. **Moving a
+database changes its store ID**: restore to its original path to reuse scoped
+keys, or deliberately log out and reconfigure. Do not copy/rename key files to
+force a provider migration.
 
 State lives in the platform per-user LocalApplicationData directory under
 `elblik` (typically Linux ~/.local/share/elblik, macOS ~/Library/Application Support/elblik,
@@ -87,9 +122,25 @@ Files/directories receive owner-only Unix modes or current-user Windows ACLs.
 Encryption does not protect against a process running as the same user; use
 full-disk encryption too. Tokens/keys are never emitted in normal JSON/errors.
 
-`elblik auth logout` deletes local credentials and owned OS-key material, not
-remote tokens. It cannot guarantee secure erasure of SQLite pages or backups.
-Revoke tokens through the portal.
+`elblik auth logout` transactionally removes credentials and records cleanup for
+owned `file-v1` / database-scoped `os-v2` keys, then deletes the key under the same
+lock. A cleanup failure reports `key_cleanup_pending`: credentials are already
+removed, not rolled back. Restore permissions/access or unlock the original vault
+and retry logout (also after a restart). New persistent setup is blocked until
+cleanup succeeds. Already-missing keys count as removed. Logout does not revoke
+remote tokens or guarantee secure erasure of SQLite pages or backups; revoke
+through the portal.
+
+Legacy `os-v1` and `external-v1` rows and ciphertext remain readable. Logout never
+deletes an external key or the shared legacy OS slot, since other databases may
+still need it. Only after confirming no legacy stores remain, you may manually
+remove `token-encryption-v1` from the vault service
+`com.github.chrisahx.elblik-cli`. No legacy key is automatically copied or rotated.
+Older binaries cannot use `file-v1` / `os-v2` and do not honor pending cleanup;
+do not downgrade a store using these features.
+
+See [auth verification](docs/headless-auth-verification.md) for completed offline
+checks and the live/platform checks still required before release.
 
 ## Usage
 

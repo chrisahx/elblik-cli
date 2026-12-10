@@ -1,70 +1,170 @@
 using System.Security.Cryptography;
+using Elblik.Cli.Storage;
 using Latchkey;
 
 namespace Elblik.Cli.Auth;
 
-internal sealed class TokenKeys(Func<string, string?> environment)
+internal interface INativeKeys
 {
-    private const string KeyName = "token-encryption-v1";
-    internal bool UsesExternalKey => environment("ELBLIK_ENCRYPTION_KEY") is not null;
+    byte[]? Get(string name);
+    void Set(string name, byte[] key);
+    void Delete(string name);
+}
 
-    private static ILatchkey OsStore() => LatchkeyFactory.Create("com.github.chrisahx.elblik-cli");
+internal sealed class NativeKeys : INativeKeys
+{
+    private static ILatchkey Store() => LatchkeyFactory.Create("com.github.chrisahx.elblik-cli");
 
-    internal byte[] Load(bool external, bool create = false)
+    public byte[]? Get(string name) => Store().GetBytes(name);
+
+    public void Set(string name, byte[] key) => Store().Set(name, key);
+
+    public void Delete(string name) => Store().Delete(name);
+}
+
+internal sealed record SelectedKey(
+    string Provider,
+    string? ConfigRoot,
+    byte[] Bytes,
+    bool CreatedFile = false
+);
+
+internal sealed class TokenKeys(Func<string, string?> environment, INativeKeys? native = null)
+{
+    internal const string Legacy = "os-v1";
+    internal const string Native = "os-v2";
+    internal const string External = "external-v1";
+    internal const string FileProvider = "file-v1";
+    private readonly INativeKeys _native = native ?? new NativeKeys();
+
+    private static string Slot(LocalStore store) => "token-encryption-v2-" + store.StoreId;
+
+    internal SelectedKey Select(LocalStore store)
+    {
+        if (environment("ELBLIK_ENCRYPTION_KEY") is not null)
+            return new(External, null, ExternalKey());
+        var key = TryNative(store);
+        if (key is not null)
+            return new(Native, null, key);
+        var root = FileKeys.ConfigRoot(environment);
+        FileKeys.RequireSeparateLocation(root, store.DirectoryPath);
+        var bytes = FileKeys.LoadOrCreate(root, store.StoreId, out var created);
+        return new(FileProvider, root, bytes, created);
+    }
+
+    private byte[]? TryNative(LocalStore store)
     {
         try
         {
-            var key = external ? External() : Native(create);
-            if (key?.Length == 32)
-                return key;
-            if (key is not null)
+            var key = _native.Get(Slot(store));
+            // Never replace an unusable vault entry.
+            return key is not null ? ValidKey(key) : CreateNative(store);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private byte[]? CreateNative(LocalStore store)
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        var accepted = false;
+        try
+        {
+            _native.Set(Slot(store), key);
+            accepted = NativeMatches(store, key);
+            return accepted ? key : null;
+        }
+        finally
+        {
+            if (!accepted)
                 CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private bool NativeMatches(LocalStore store, byte[] key)
+    {
+        var persisted = _native.Get(Slot(store));
+        if (persisted is null)
+            return false;
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(key, persisted);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(persisted);
+        }
+    }
+
+    private static byte[]? ValidKey(byte[]? key)
+    {
+        if (key?.Length == 32)
+            return key;
+        if (key is not null)
+            CryptographicOperations.ZeroMemory(key);
+        return null;
+    }
+
+    private byte[]? ReadProvider(Credential row, LocalStore store) =>
+        row.KeyProvider switch
+        {
+            External => ExternalKey(),
+            Legacy => _native.Get("token-encryption-v1"),
+            Native => _native.Get(Slot(store)),
+            FileProvider => FileKeys.Load(RequireRoot(row.FileConfigRoot), store.StoreId),
+            _ => throw Unavailable(),
+        };
+
+    internal byte[] Load(Credential row, LocalStore store)
+    {
+        try
+        {
+            return ValidKey(ReadProvider(row, store)) ?? throw Unavailable();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             throw Unavailable();
         }
-        throw Unavailable();
     }
 
-    private byte[]? External() =>
-        environment("ELBLIK_ENCRYPTION_KEY") is { } key ? Convert.FromBase64String(key) : null;
+    internal static bool Owned(string provider) => provider is Native or FileProvider;
 
-    private static byte[]? Native(bool create)
+    internal void Delete(PendingKeyCleanup cleanup, LocalStore store)
     {
-        var store = OsStore();
-        var key = store.GetBytes(KeyName);
-        if (key is not null || !create)
-            return key;
-        key = RandomNumberGenerator.GetBytes(32);
-        try
+        switch (cleanup.KeyProvider)
         {
-            store.Set(KeyName, key);
-            return key;
-        }
-        catch
-        {
-            CryptographicOperations.ZeroMemory(key);
-            throw;
+            case Native:
+                _native.Delete(Slot(store));
+                break;
+            case FileProvider:
+                FileKeys.Delete(RequireRoot(cleanup.FileConfigRoot), store.StoreId);
+                break;
+            default:
+                throw Unavailable();
         }
     }
 
-    internal static void DeleteNative()
+    private byte[] ExternalKey()
     {
         try
         {
-            OsStore().Delete(KeyName);
+            var bytes = Convert.FromBase64String(environment("ELBLIK_ENCRYPTION_KEY") ?? "");
+            if (bytes.Length == 32)
+                return bytes;
+            CryptographicOperations.ZeroMemory(bytes);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            throw new AuthenticationRequiredException(
-                "Could not remove the OS key. Unlock the credential store and retry logout."
-            );
-        }
+        catch (FormatException) { }
+        throw new AuthenticationRequiredException(
+            "ELBLIK_ENCRYPTION_KEY must be valid base64 encoding exactly 32 bytes. Restore the original key for existing credentials."
+        );
     }
+
+    private static string RequireRoot(string? root) => root ?? throw Unavailable();
 
     private static AuthenticationRequiredException Unavailable() =>
         new(
-            "Encryption key unavailable. Unlock the OS credential store, provide the original ELBLIK_ENCRYPTION_KEY, or use stateless environment authentication."
+            "Encryption key unavailable or provider unsupported. Unlock the vault or restore the original key. Otherwise deliberately run auth logout, then auth set-token with a valid portal token. Existing credentials never fall back to another key."
         );
 }

@@ -31,7 +31,7 @@ internal sealed class Doctor(ElblikClient client, LocalAuth auth, CommandOutput 
                 new
                 {
                     state = "not_probed",
-                    requirement = "Windows Credential Manager / macOS Keychain / Linux libsecret and session D-Bus; or external key",
+                    requirement = "New saved logins prefer the OS vault, with automatic private file-key fallback, or use an explicit external key. Metadata only; key usability is not probed.",
                 }
             ),
         ];

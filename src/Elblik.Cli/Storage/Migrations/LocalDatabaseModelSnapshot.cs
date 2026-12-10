@@ -25,6 +25,9 @@ namespace Elblik.Cli.Storage.Migrations
                     b.Property<DateTimeOffset?>("AccessReuseUntil")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FileConfigRoot")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("KeyProvider")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -41,6 +44,26 @@ namespace Elblik.Cli.Storage.Migrations
                     b.ToTable("Credentials", null, t =>
                         {
                             t.HasCheckConstraint("CK_single_credential", "Id = 1");
+                        });
+                });
+
+            modelBuilder.Entity("Elblik.Cli.Storage.PendingKeyCleanup", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FileConfigRoot")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("KeyProvider")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PendingKeyCleanups", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_single_cleanup", "Id = 1");
                         });
                 });
 #pragma warning restore 612, 618

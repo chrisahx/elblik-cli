@@ -8,12 +8,18 @@ namespace Elblik.Cli.Auth;
 
 internal sealed class AuthenticationRequiredException(string message) : Exception(message);
 
+internal sealed class KeyCleanupPendingException()
+    : Exception(
+        "Local credentials removed, but key cleanup is pending. Restore access to the original key location or unlock the vault, then retry auth logout. Persistent setup is blocked until cleanup succeeds. No remote revocation or secure erasure is implied."
+    );
+
 internal sealed record AuthStatus(
     string Source,
     string State,
     DateTimeOffset? AccessReuseUntil,
     DateTimeOffset? RefreshExpiresAt,
-    string ExpiryBasis = "unknown"
+    string ExpiryBasis = "unknown",
+    string? KeyProvider = null
 );
 
 internal sealed class LocalAuth(
@@ -73,7 +79,7 @@ internal sealed class LocalAuth(
             ?? throw new AuthenticationRequiredException(
                 "Run elblik auth set-token or set ELBLIK_ACCESS_TOKEN / ELBLIK_REFRESH_TOKEN."
             );
-        var key = keys.Load(IsExternal(row));
+        var key = keys.Load(row, store);
         try
         {
             var payload = Decrypt(row, key);
@@ -100,18 +106,25 @@ internal sealed class LocalAuth(
             );
     }
 
-    internal async Task SetAsync(string refresh, CancellationToken ct)
+    internal async Task<bool> SetAsync(string refresh, CancellationToken ct)
     {
         RequirePersistentSetup();
-        // Validate first; never destroy working credentials on a rejected replacement.
-        var token = await client.ExchangeAsync(refresh, ct);
         await using var stateLock = await store.LockAsync(ct);
         await using var db = await store.OpenAsync(ct);
+        if (await db.PendingKeyCleanups.AnyAsync(ct))
+            throw new KeyCleanupPendingException();
         var row = await db.Credentials.SingleOrDefaultAsync(ct);
-        var external = row is null ? keys.UsesExternalKey : IsExternal(row);
-        var key = keys.Load(external, create: row is null);
+        var selected = row is null
+            ? keys.Select(store)
+            : new SelectedKey(row.KeyProvider, row.FileConfigRoot, keys.Load(row, store));
+        var key = selected.Bytes;
         try
         {
+            // Validate the existing ciphertext before any remote call or replacement.
+            if (row is not null)
+                _ = Decrypt(row, key);
+            var token = await ExchangeForSetupAsync(refresh, selected, ct);
+            var firstFileLogin = row is null && selected.Provider == TokenKeys.FileProvider;
             var payload = TokenCipher.Encrypt(new(refresh, token.Value), key);
             if (row is null)
             {
@@ -119,14 +132,43 @@ internal sealed class LocalAuth(
                 db.Credentials.Add(row);
             }
             row.Payload = payload;
-            row.KeyProvider = external ? "external-v1" : "os-v1";
+            row.KeyProvider = selected.Provider;
+            row.FileConfigRoot = selected.ConfigRoot;
             row.AccessReuseUntil = token.ReuseUntil;
             row.RefreshExpiresAt = null;
             await db.SaveChangesAsync(ct);
+            return firstFileLogin;
         }
         finally
         {
             CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    private async Task<AccessToken> ExchangeForSetupAsync(
+        string refresh,
+        SelectedKey selected,
+        CancellationToken ct
+    )
+    {
+        try
+        {
+            return await client.ExchangeAsync(refresh, ct);
+        }
+        catch
+        {
+            // No save has been attempted, and the state lock is still held.
+            if (selected.CreatedFile)
+            {
+                try
+                {
+                    FileKeys.Delete(selected.ConfigRoot!, store.StoreId);
+                }
+                catch (Exception)
+                { /* A safe orphan can be reused by the next attempt. */
+                }
+            }
+            throw;
         }
     }
 
@@ -149,7 +191,8 @@ internal sealed class LocalAuth(
                     : "renewal_required",
                 row.AccessReuseUntil,
                 row.RefreshExpiresAt,
-                "conservative_23h_reuse_deadline_not_actual_expiry"
+                "conservative_23h_reuse_deadline_not_actual_expiry",
+                row.KeyProvider
             );
     }
 
@@ -158,22 +201,46 @@ internal sealed class LocalAuth(
         await using var stateLock = await store.LockAsync(ct);
         await using var db = await store.OpenAsync(ct);
         var row = await db.Credentials.SingleOrDefaultAsync(ct);
-        if (row is null)
-            return;
-        // On deletion failure keep the row so logout can be retried.
-        if (!IsExternal(row))
-            TokenKeys.DeleteNative();
-        db.Credentials.Remove(row);
-        await db.SaveChangesAsync(ct);
+        var cleanup = await db.PendingKeyCleanups.SingleOrDefaultAsync(ct);
+        if (row is not null)
+        {
+            if (cleanup is not null)
+                throw new KeyCleanupPendingException();
+            if (TokenKeys.Owned(row.KeyProvider))
+            {
+                cleanup = new PendingKeyCleanup
+                {
+                    KeyProvider = row.KeyProvider,
+                    FileConfigRoot = row.FileConfigRoot,
+                };
+                db.PendingKeyCleanups.Add(cleanup);
+            }
+            db.Credentials.Remove(row);
+            // EF commits removal and the nonsecret marker in one transaction.
+            await db.SaveChangesAsync(ct);
+        }
+        if (cleanup is not null)
+            await CompleteCleanupAsync(db, cleanup, ct);
     }
 
-    private static bool IsExternal(Credential row) =>
-        row.KeyProvider switch
+    private async Task CompleteCleanupAsync(
+        LocalDatabase db,
+        PendingKeyCleanup cleanup,
+        CancellationToken ct
+    )
+    {
+        try
         {
-            "external-v1" => true,
-            "os-v1" => false,
-            _ => throw new AuthenticationRequiredException("Unsupported credential key provider."),
-        };
+            keys.Delete(cleanup, store);
+            db.PendingKeyCleanups.Remove(cleanup);
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception)
+        {
+            // Even cancellation here is after commit: report removal, not a rollback.
+            throw new KeyCleanupPendingException();
+        }
+    }
 
     private static TokenPayload Decrypt(Credential row, byte[] key)
     {
@@ -184,7 +251,7 @@ internal sealed class LocalAuth(
         catch (Exception ex) when (ex is CryptographicException or JsonException)
         {
             throw new AuthenticationRequiredException(
-                "Credentials could not be decrypted. Supply the original encryption key or replace the portal token."
+                "Credentials could not be decrypted. Restore the original encryption key, or deliberately run auth logout before reconfiguring with a valid portal token."
             );
         }
     }

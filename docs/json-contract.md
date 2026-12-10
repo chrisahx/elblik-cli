@@ -17,9 +17,24 @@ a safe string errorCode. Unreturned meters become explicit failed results.
 - meters list: data array of meter records (meteringPointId, typeOfMP,
   hasRelation, address subset, reading occurrence, isMovedOut).
 - meters show/link/charges: data array {id,success,errorCode,result}.
-- auth status: data {source,state,accessReuseUntil,refreshExpiresAt,expiryBasis}.
+- auth set-token: data {state,refreshExpiry,warnings}. The additive warnings
+  array contains `file_key_storage` only on the first successful saved login
+  using a file key; replacement/renewal/reads do not repeat it. No extra envelope
+  or prompt is emitted.
+- auth status: data {source,state,accessReuseUntil,refreshExpiresAt,expiryBasis,
+  keyProvider}. The additive keyProvider is the nonsecret recorded discriminator
+  (`os-v1`, `os-v2`, `external-v1`, `file-v1`), or null without a saved credential.
   reuseUntil is not a claimed actual expiry. Environment source has unknown
-  expiry and does not open local storage. Status never requests a token.
+  expiry and does not open local storage. Status reads metadata only; it never
+  requests a token or probes key usability.
+- auth logout: success data {state:"local_credentials_removed",
+  remoteRevocation:false,secureErasureGuaranteed:false}. Error code
+  `key_cleanup_pending` (exit 1) means credentials were removed but owned-key
+  cleanup remains recorded; retry logout after restoring access. Setup also
+  reports this code while cleanup is pending. This is not a rollback, remote
+  revocation, or secure-erasure guarantee.
+- Unsafe new file-key storage reports `key_storage_unsafe` (exit 1) with cleanup
+  guidance; existing unreadable credentials report `authentication_required`.
 - consumption: data {meters,from,to,aggregation,retrievedAt,windows,warnings,
   complete,coverageComplete}. Each window has from,to,results,errorCode,retryAfter,
   complete. Each result has meterId,accessPeriodId,success,errorCode,returnedFrom,

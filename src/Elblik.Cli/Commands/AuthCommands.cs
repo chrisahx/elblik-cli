@@ -14,6 +14,27 @@ internal sealed class SetToken(LocalAuth auth, CommandOutput output) : AsyncComm
     )
     {
         auth.RequirePersistentSetup();
+        var token = await ReadTokenAsync(ct);
+        var fileWarning = await auth.SetAsync(token, ct);
+        if (fileWarning && !output.Json)
+            output.Console.Write(
+                new Text(
+                    "Warning: user permissions, not an OS vault, protect the file key. Anyone with both the database and key can decrypt the tokens."
+                        + Environment.NewLine
+                )
+            );
+        return output.Data(
+            new
+            {
+                state = "stored",
+                refreshExpiry = "unknown",
+                warnings = fileWarning ? new[] { "file_key_storage" } : Array.Empty<string>(),
+            }
+        );
+    }
+
+    private async Task<string> ReadTokenAsync(CancellationToken ct)
+    {
         if (!output.Interactive && !output.CanReadRedirectedToken)
             throw new ArgumentException(
                 "Noninteractive token setup requires redirected standard input."
@@ -25,8 +46,7 @@ internal sealed class SetToken(LocalAuth auth, CommandOutput output) : AsyncComm
             throw new ArgumentException(
                 "Supply a portal refresh token through redirected standard input."
             );
-        await auth.SetAsync(token, ct);
-        return output.Data(new { state = "stored", refreshExpiry = "unknown" });
+        return token;
     }
 }
 

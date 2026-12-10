@@ -1,5 +1,6 @@
 using System.Net;
 using Elblik.Cli.Auth;
+using Elblik.Cli.Storage;
 using Elblik.Core;
 using Spectre.Console.Cli;
 
@@ -18,6 +19,7 @@ internal static class ErrorClassification
                     "Invalid command or arguments. See elblik --help."
                 )
             ),
+            KeyCleanupPendingException a => (1, new CliError("key_cleanup_pending", a.Message)),
             AuthenticationRequiredException a => (
                 3,
                 new CliError("authentication_required", a.Message)
@@ -36,6 +38,7 @@ internal static class ErrorClassification
                 130,
                 new CliError("cancelled", "The operation was cancelled.")
             ),
+            KeyStorageException a => (1, new CliError("key_storage_unsafe", a.Message)),
             IOException or UnauthorizedAccessException => (
                 1,
                 new CliError(

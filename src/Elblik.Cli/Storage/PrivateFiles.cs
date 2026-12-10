@@ -116,6 +116,7 @@ internal static class PrivateFiles
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User
             ?? throw new IOException("Unable to determine the local Windows user.");
+        security.SetOwner(user);
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.AddAccessRule(
             new FileSystemAccessRule(

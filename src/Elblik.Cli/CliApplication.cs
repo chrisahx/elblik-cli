@@ -23,7 +23,8 @@ internal static class CliApplication
         TextReader input,
         bool interactive,
         TimeProvider clock,
-        CancellationToken ct
+        CancellationToken ct,
+        INativeKeys? nativeKeys = null
     )
     {
         var optionEnd = Array.IndexOf(args, "--");
@@ -49,7 +50,7 @@ internal static class CliApplication
             .AddSingleton(clock)
             .AddSingleton(output)
             .AddSingleton(new LocalStore(directory))
-            .AddSingleton<TokenKeys>()
+            .AddSingleton(new TokenKeys(environment, nativeKeys))
             .AddSingleton<ElblikAuthClient>()
             .AddSingleton<LocalAuth>()
             .AddSingleton<IElblikTokenProvider>(sp => sp.GetRequiredService<LocalAuth>())

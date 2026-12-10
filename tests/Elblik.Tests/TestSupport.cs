@@ -39,10 +39,17 @@ internal sealed class FixedClock : TimeProvider
 internal sealed class TempDirectory : IDisposable
 {
     internal string Path { get; } =
-        System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(),
-            "elblik-tests-" + Guid.NewGuid().ToString("N")
-        );
+        System.IO.Path.Combine(TemporaryRoot(), "elblik-tests-" + Guid.NewGuid().ToString("N"));
+
+    private static string TemporaryRoot()
+    {
+        var root = System.IO.Path.GetTempPath();
+        // macOS commonly exposes /private/var through the /var symlink. Tests
+        // must use the physical path because authentication rejects link aliases.
+        return OperatingSystem.IsMacOS() && root.StartsWith("/var/", StringComparison.Ordinal)
+            ? "/private" + root
+            : root;
+    }
 
     public void Dispose()
     {
