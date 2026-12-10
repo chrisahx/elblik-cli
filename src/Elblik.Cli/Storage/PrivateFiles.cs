@@ -49,14 +49,35 @@ internal static class PrivateFiles
         }
     }
 
+    internal static FileStream CreateNew(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return OpenWindowsFile(path, FileShare.None, FileMode.CreateNew);
+
+        return new FileStream(
+            path,
+            new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                UnixCreateMode = OwnerReadWrite,
+            }
+        );
+    }
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static FileStream OpenWindowsFile(string path, FileShare share)
+    private static FileStream OpenWindowsFile(
+        string path,
+        FileShare share,
+        FileMode mode = FileMode.OpenOrCreate
+    )
     {
         var security = new FileSecurity();
         RestrictWindows(security, InheritanceFlags.None);
         var file = new FileInfo(path);
         var stream = file.Create(
-            FileMode.OpenOrCreate,
+            mode,
             FileSystemRights.FullControl,
             share,
             4096,
@@ -105,14 +126,6 @@ internal static class PrivateFiles
                 AccessControlType.Allow
             )
         );
-    }
-
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal static void RestrictFile(FileStream stream)
-    {
-        var security = new FileSecurity();
-        RestrictWindows(security, InheritanceFlags.None);
-        stream.SetAccessControl(security);
     }
 
     private static void RejectLink(string path)

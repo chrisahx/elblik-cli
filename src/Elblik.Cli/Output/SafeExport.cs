@@ -13,18 +13,8 @@ internal static class SafeExport
         try
         {
             // CreateNew avoids overwriting or following an existing link.
-            var options = new FileStreamOptions
+            await using (var stream = PrivateFiles.CreateNew(temp))
             {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None,
-            };
-            if (!OperatingSystem.IsWindows())
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            await using (var stream = new FileStream(temp, options))
-            {
-                if (OperatingSystem.IsWindows())
-                    PrivateFiles.RestrictFile(stream);
                 await stream.WriteAsync(content, ct);
                 await stream.FlushAsync(ct);
             }

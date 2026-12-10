@@ -1,9 +1,12 @@
 using System.Net;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Elblik.Cli;
 using Elblik.Cli.Commands;
 using Elblik.Cli.Output;
+using Elblik.Cli.Storage;
 
 namespace Elblik.Tests.Cli;
 
@@ -210,6 +213,22 @@ public sealed class CommandTests
     }
 
     [Fact]
+    public async Task PrivateFileCreationRefusesExistingFiles()
+    {
+        using var temp = new TempDirectory();
+        Directory.CreateDirectory(temp.Path);
+        var path = Path.Combine(temp.Path, "existing.csv");
+        await File.WriteAllTextAsync(path, "original");
+
+        Assert.Throws<IOException>(() =>
+        {
+            using var stream = PrivateFiles.CreateNew(path);
+        });
+
+        Assert.Equal("original", await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task SafeFileExportRefusesExistingTargetsAndLeavesNoPartialFile()
     {
         using var temp = new TempDirectory();
@@ -230,7 +249,21 @@ public sealed class CommandTests
             )
         );
         Assert.Single(Directory.GetFiles(temp.Path));
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
+        {
+            var security = new FileInfo(target).GetAccessControl();
+            Assert.True(security.AreAccessRulesProtected);
+            var rule = Assert.Single(
+                security
+                    .GetAccessRules(true, true, typeof(SecurityIdentifier))
+                    .Cast<FileSystemAccessRule>()
+            );
+            using var identity = WindowsIdentity.GetCurrent();
+            Assert.Equal(identity.User, rule.IdentityReference);
+            Assert.Equal(AccessControlType.Allow, rule.AccessControlType);
+            Assert.Equal(FileSystemRights.FullControl, rule.FileSystemRights);
+        }
+        else
             Assert.Equal(
                 UnixFileMode.UserRead | UnixFileMode.UserWrite,
                 File.GetUnixFileMode(target)
