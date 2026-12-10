@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Elblik.Cli/Elblik.Cli.csproj" />
+    <Project Path="src/Elblik.Core/Elblik.Core.csproj" />
+  </Folder>
+</Solution>
