@@ -188,8 +188,15 @@ public sealed class HeadlessAuthTests
         await using (var stateLock = await setup.Store.LockAsync(default))
         {
             // Construct a genuine pre-migration database.
+            // Do not retain a pooled handle: Windows must be able to delete the
+            // database when the temporary test directory is disposed.
+            var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = setup.Store.DatabasePath,
+                Pooling = false,
+            };
             using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
-                $"Data Source={setup.Store.DatabasePath}"
+                connectionString.ToString()
             );
             await connection.OpenAsync();
             using var command = connection.CreateCommand();
