@@ -1,7 +1,9 @@
+from contextlib import nullcontext
 import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 spec = importlib.util.spec_from_file_location("release", Path(__file__).resolve().parents[1] / "scripts/release.py")
@@ -27,6 +29,44 @@ class ReleaseTests(unittest.TestCase):
         for tag in ("core-v1.2.3", "v01.2.3", "v1.2", "v1.2.3-01", "v1.2.3-rc..1", "v1.2.3/path"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.release_version(tag)
+
+    def test_smoke_resolves_linked_temporary_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            home = root / "home"
+            home.mkdir()
+            alias = root / "linked-home"
+            try:
+                alias.symlink_to(home, target_is_directory=True)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"Directory symlinks unavailable: {error}")
+
+            outputs = [
+                (0, "1.2.3\n"),
+                (0, "meters"),
+                (0, '{"data":{"state":"not_configured"}}'),
+                (2, '{"errors":[{"code":"invalid_arguments"}]}'),
+            ]
+            results = [mock.Mock(returncode=code, stdout=output, stderr="")
+                       for code, output in outputs]
+            with mock.patch.object(release.tempfile, "TemporaryDirectory",
+                                   return_value=nullcontext(str(alias))), \
+                    mock.patch.object(release.subprocess, "run", side_effect=results) as run:
+                release.smoke(root / "elblik", "1.2.3")
+
+            self.assertEqual(4, run.call_count)
+            for call in run.call_args_list:
+                self.assertEqual(home, call.kwargs["cwd"])
+                env = call.kwargs["env"]
+                for name, relative in (
+                    ("HOME", "."), ("USERPROFILE", "."),
+                    ("LOCALAPPDATA", "local"), ("APPDATA", "roaming"),
+                    ("XDG_DATA_HOME", "data"), ("ELBLIK_DATA_DIR", "state"),
+                    ("DOTNET_ROOT", "no-dotnet"),
+                    ("DOTNET_BUNDLE_EXTRACT_BASE_DIR", "extract"),
+                ):
+                    with self.subTest(variable=name):
+                        self.assertEqual(str(home / relative), env[name])
 
     def test_checksum_file_contains_only_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:

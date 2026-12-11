@@ -105,7 +105,8 @@ def package_cli(args):
 def smoke(executable, version):
     executable = executable.resolve()
     with tempfile.TemporaryDirectory() as directory:
-        home = Path(directory)
+        # macOS temp paths can traverse /var -> /private/var; local state rejects aliases.
+        home = Path(directory).resolve()
         env = {k: v for k, v in os.environ.items() if not k.startswith(("ELBLIK_", "DOTNET_"))}
         env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "local"),
                    APPDATA=str(home / "roaming"), XDG_DATA_HOME=str(home / "data"),
