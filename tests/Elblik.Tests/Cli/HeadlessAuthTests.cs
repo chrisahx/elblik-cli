@@ -527,6 +527,49 @@ public sealed class HeadlessAuthTests
         Assert.False(File.Exists(path));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MacKeyStorageRejectsExtendedAclWithoutRepair(bool directory)
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+        using var temp = new TempDirectory();
+        var root = temp.Path;
+        if (root.StartsWith("/var/", StringComparison.Ordinal))
+            root = "/private" + root;
+        var id = new string('b', 64);
+        var key = FileKeys.LoadOrCreate(root, id);
+        var keys = Path.Combine(root, "elblik-cli", "keys");
+        var target = directory ? keys : Path.Combine(keys, id + ".key");
+        void Chmod(params string[] arguments)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("/bin/chmod")
+            {
+                UseShellExecute = false,
+            };
+            foreach (var argument in arguments)
+                start.ArgumentList.Add(argument);
+            start.ArgumentList.Add(target);
+            using var process = System.Diagnostics.Process.Start(start)!;
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+        }
+        Chmod("+a", "everyone allow read");
+        try
+        {
+            Assert.ThrowsAny<IOException>(() => FileKeys.Load(root, id));
+            // A second read must still reject it: validation must not repair the ACL.
+            Assert.ThrowsAny<IOException>(() => FileKeys.Load(root, id));
+        }
+        finally
+        {
+            Chmod("-N");
+        }
+        Assert.Equal(key, FileKeys.Load(root, id));
+        FileKeys.Delete(root, id);
+    }
+
     [Fact]
     public async Task RejectedPortalTokenCleansOnlyItsNewFileKey()
     {

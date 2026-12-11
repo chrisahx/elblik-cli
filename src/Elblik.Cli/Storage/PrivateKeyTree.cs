@@ -167,7 +167,13 @@ internal sealed class PrivateKeyTree : IDisposable
     {
         var acl = AclGetFd(handle, 0x100); // ACL_TYPE_EXTENDED
         if (acl == IntPtr.Zero)
+        {
+            // Darwin reports ENOENT when this open file has no extended ACL.
+            // Other lookup failures must still fail closed.
+            if (Marshal.GetLastPInvokeError() == 2)
+                return;
             throw Unsafe();
+        }
         try
         {
             // Darwin returns zero for an entry, and EINVAL at the end of the ACL.
