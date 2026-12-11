@@ -77,7 +77,7 @@ internal sealed class PrivateKeyTree : IDisposable
     private FileStream? OpenUnixKey(string name, bool create)
     {
         // O_NONBLOCK prevents a malicious FIFO from blocking before fstat rejects it.
-        var fd = OpenAtRaw(Parent, name, KeyFlags(create), 384);
+        var fd = OpenKeyAt(name, create);
         if (fd < 0)
         {
             if (!create && Marshal.GetLastPInvokeError() == 2)
@@ -96,6 +96,21 @@ internal sealed class PrivateKeyTree : IDisposable
             handle.Dispose();
             throw;
         }
+    }
+
+    private int OpenKeyAt(string name, bool create)
+    {
+        var flags = KeyFlags(create);
+        if (
+            OperatingSystem.IsMacOS()
+            && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+        )
+        {
+            // Darwin ARM64 puts variadic arguments on the stack. Reserve x3-x7
+            // so openat's optional mode is passed on the stack, not in x3.
+            return OpenAtMacArm64(Parent, name, flags, 0, 0, 0, 0, 0, 384);
+        }
+        return OpenAtRaw(Parent, name, flags, 384);
     }
 
     internal void DeleteKey(string id)
@@ -513,6 +528,19 @@ internal sealed class PrivateKeyTree : IDisposable
 
     [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
     private static extern int OpenAtInt(int parent, string path, int flags, int mode);
+
+    [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
+    private static extern int OpenAtMacArm64(
+        SafeFileHandle parent,
+        string path,
+        int flags,
+        nint padding3,
+        nint padding4,
+        nint padding5,
+        nint padding6,
+        nint padding7,
+        int mode
+    );
 
     [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
     private static extern int MkdirAt(SafeFileHandle parent, string path, int mode);
