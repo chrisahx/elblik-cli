@@ -27,4 +27,7 @@
     Public doctor health does not validate account authorization.
 
 Use --json anywhere before `--`. Help/version also produce a single text envelope.
+Use `elblik --help --json` for discovery and `elblik <command> --help --json`
+for required inputs, applicable inherited options, examples, and limitations.
+Help needs no credentials or network calls; replace placeholder IDs in examples.
 No live tests are run automatically and no read command links meters.

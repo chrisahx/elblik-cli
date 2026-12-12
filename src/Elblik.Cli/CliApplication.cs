@@ -1,6 +1,7 @@
 using System.Reflection;
 using Elblik.Cli.Auth;
 using Elblik.Cli.Commands;
+using Elblik.Cli.Help;
 using Elblik.Cli.Output;
 using Elblik.Cli.Storage;
 using Elblik.Core;
@@ -84,56 +85,152 @@ internal static class CliApplication
             );
             config.ConfigureConsole(console);
             config.PropagateExceptions();
+            config.SetHelpProvider(new CliHelpProvider(config.Settings));
+            config.AddExample("auth", "set-token");
+            config.AddExample("meters", "list");
+            config.AddExample("consumption", "--meter", HelpNotes.MeterId, "--month", "2025-02");
             config.AddBranch("auth", auth =>
             {
+                auth.SetDescription(
+                    "Set up portal credentials, inspect their source, or remove a saved login."
+                );
                 auth.AddCommand<SetToken>("set-token")
-                    .WithDescription("Validate and securely save a portal-created refresh token.");
+                    .WithDescription("Validate and save a portal-created refresh token.")
+                    .WithExample("auth", "set-token");
                 auth.AddCommand<AuthStatusCommand>("status")
                     .WithDescription(
                         "Show credential source and known lifecycle metadata; no network."
-                    );
+                    )
+                    .WithExample("auth", "status", "--json");
                 auth.AddCommand<Logout>("logout")
-                    .WithDescription("Remove local credentials; does not revoke portal tokens.");
+                    .WithDescription("Remove local credentials; does not revoke portal tokens.")
+                    .WithExample("auth", "logout");
             });
             config.AddBranch("meters", meters =>
             {
+                meters.SetDescription(
+                    "Discover meters, inspect details, explicitly link an account, or export data."
+                );
                 meters
                     .AddCommand<MeterList>("list")
                     .WithDescription(
                         "Discover linked meters; --all includes eligible unlinked meters."
-                    );
-                meters.AddCommand<MeterShow>("show").WithDescription("Fetch meter details.");
+                    )
+                    .WithExample("meters", "list")
+                    .WithExample("meters", "list", "--all", "--json");
+                meters
+                    .AddCommand<MeterShow>("show")
+                    .WithDescription("Fetch details for one meter ID.")
+                    .WithExample("meters", "show", HelpNotes.MeterId);
                 meters
                     .AddCommand<MeterLink>("link")
-                    .WithDescription("Explicitly link a meter to your account.");
+                    .WithDescription("Explicitly link a meter to your account.")
+                    .WithExample("meters", "link", HelpNotes.MeterId)
+                    .WithExample("meters", "link", HelpNotes.MeterId, "--yes", "--json");
                 meters
                     .AddCommand<MeterExport>("export")
-                    .WithDescription("Export official master-data CSV.");
+                    .WithDescription("Export official meter master-data CSV.")
+                    .WithExample(
+                        "meters",
+                        "export",
+                        "--meter",
+                        HelpNotes.MeterId,
+                        "--format",
+                        "csv",
+                        "--output",
+                        "meters.csv"
+                    );
             });
             config.AddBranch<RangeSettings>("consumption", consumption =>
             {
+                consumption.SetDescription(
+                    "Fetch historical consumption/production readings, summarize, or compare periods."
+                );
+                consumption.AddExample(
+                    "consumption",
+                    "--meter",
+                    HelpNotes.MeterId,
+                    "--month",
+                    "2025-02"
+                );
+                consumption.AddExample(
+                    "consumption",
+                    "--meter",
+                    HelpNotes.MeterId,
+                    "--meter",
+                    "000000000000000002",
+                    "--year",
+                    "2025",
+                    "--json"
+                );
+                consumption.AddExample(
+                    "consumption",
+                    "--meter",
+                    HelpNotes.MeterId,
+                    "--month",
+                    "2025-02",
+                    "--format",
+                    "csv",
+                    "--output",
+                    "readings.csv"
+                );
                 consumption.SetDefaultCommand<Consumption>();
                 consumption
                     .AddCommand<Summary>("summary")
                     .WithDescription(
-                        "Observed energy totals and highest available interval; not peak power."
+                        "Summarize observed energy and the highest interval; not peak power."
+                    )
+                    .WithExample(
+                        "consumption",
+                        "summary",
+                        "--meter",
+                        HelpNotes.MeterId,
+                        "--month",
+                        "2025-02",
+                        "--json"
                     );
                 consumption
                     .AddCommand<Compare>("compare")
                     .WithDescription(
                         "Compare observed totals, keeping meters/units/directions separate."
+                    )
+                    .WithExample(
+                        "consumption",
+                        "compare",
+                        "--meter",
+                        HelpNotes.MeterId,
+                        "--from",
+                        "2025-02-01",
+                        "--to",
+                        "2025-03-01",
+                        "--against-from",
+                        "2024-02-01",
+                        "--against-to",
+                        "2024-03-01",
+                        "--json"
                     );
             });
             config
                 .AddCommand<ChargesCommand>("charges")
                 .WithDescription(
-                    "Current tariffs, subscriptions and fees; not an electricity bill."
+                    "Fetch current/future tariffs, subscriptions and fees; not an electricity bill."
+                )
+                .WithExample("charges", "--meter", HelpNotes.MeterId, "--json")
+                .WithExample(
+                    "charges",
+                    "--meter",
+                    HelpNotes.MeterId,
+                    "--format",
+                    "csv",
+                    "--output",
+                    "charges.csv"
                 );
             config
                 .AddCommand<Doctor>("doctor")
                 .WithDescription(
-                    "Check public API and local prerequisites; not account authorization."
-                );
+                    "Check public API health and local metadata; not account authorization."
+                )
+                .WithExample("doctor", "--json");
         });
     }
 

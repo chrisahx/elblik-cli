@@ -10,30 +10,40 @@ internal class EmptySettings : CommandSettings;
 internal sealed class ListSettings : CommandSettings
 {
     [CommandOption("--all")]
+    [Description("Include eligible unlinked meters as well as linked meters; does not link them.")]
     public bool All { get; set; }
 }
 
 internal class IdSettings : CommandSettings
 {
     [CommandArgument(0, "<id>")]
+    [Description("Required 18-digit meter ID; preserve leading zeroes. Find IDs with meters list.")]
     public string Id { get; set; } = "";
 }
 
 internal sealed class LinkSettings : IdSettings
 {
     [CommandOption("--yes")]
+    [Description("Skip account-link confirmation; required in noninteractive and JSON modes.")]
     public bool Yes { get; set; }
 }
 
 internal class ExportSettings : CommandSettings
 {
     [CommandOption("--meter <ID>")]
+    [Description(
+        "Required 18-digit meter ID; repeat for multiple meters. No implicit selection or summing."
+    )]
     public string[] Meters { get; set; } = [];
 
     [CommandOption("--format <FORMAT>")]
+    [Description(
+        "Official CSV export: csv only; incompatible with --json. Required for meters export."
+    )]
     public string? Format { get; set; }
 
     [CommandOption("--output <PATH>")]
+    [Description("CSV destination: a new file only; requires --format csv. Default: stdout.")]
     public string? Output { get; set; }
 
     internal bool ValidateExport(bool json, bool required = false)
@@ -57,18 +67,27 @@ internal class ExportSettings : CommandSettings
 internal class RangeSettings : ExportSettings
 {
     [CommandOption("--from <DATE>")]
+    [Description(
+        "Range start in YYYY-MM-DD; requires --to. Do not combine with --year or --month."
+    )]
     public string? From { get; set; }
 
     [CommandOption("--to <DATE>")]
+    [Description(
+        "Range end in YYYY-MM-DD; requires --from. Request boundary inclusivity is unverified."
+    )]
     public string? To { get; set; }
 
     [CommandOption("--year <YEAR>")]
+    [Description("Calendar year YYYY; alternative to --month or explicit --from/--to dates.")]
     public int? Year { get; set; }
 
     [CommandOption("--month <YYYY-MM>")]
+    [Description("Calendar month YYYY-MM; alternative to --year or explicit --from/--to dates.")]
     public string? Month { get; set; }
 
     [CommandOption("--aggregation <LEVEL>"), DefaultValue(Aggregation.Hour)]
+    [Description("Reading resolution: Actual, Quarter, Hour, Day, Month, Year. Default: Hour.")]
     public Aggregation Aggregation { get; set; } = Aggregation.Hour;
 
     internal (DateOnly From, DateOnly To) Dates()
@@ -113,8 +132,12 @@ internal class RangeSettings : ExportSettings
 internal sealed class CompareSettings : RangeSettings
 {
     [CommandOption("--against-from <DATE>")]
+    [Description("Required baseline start in YYYY-MM-DD; use with --against-to and --from/--to.")]
     public string? AgainstFrom { get; set; }
 
     [CommandOption("--against-to <DATE>")]
+    [Description(
+        "Required baseline end in YYYY-MM-DD; request boundary inclusivity is unverified."
+    )]
     public string? AgainstTo { get; set; }
 }

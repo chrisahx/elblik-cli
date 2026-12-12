@@ -41,6 +41,15 @@ dotnet run --project src/Elblik.Cli -- --help
 ```
 Standalone publish profile bundles native SQLite libraries without trimming/AOT.
 
+## Command help
+
+Run `elblik --help` for the command overview, then `elblik <command> --help`
+(for example, `elblik consumption compare --help`) for options, examples, and
+limitations. Help works without credentials or network access. Add `--json` to
+receive the help text inside the standard JSON envelope; JSON mode never prompts.
+Example meter IDs are placeholders and must be replaced with IDs from
+`elblik meters list`, preserving leading zeroes.
+
 ## Authentication
 
 1. Sign in to Eloverblik and create a refresh token manually under data sharing.
