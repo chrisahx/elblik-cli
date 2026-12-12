@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -40,7 +41,7 @@ public sealed class HelpTests
             Assert.Contains("--json:", help);
             Assert.Contains("without ANSI or prompts", help);
             Assert.Contains("Help/version return an envelope", help);
-            Assert.DoesNotContain("\u001b", help, StringComparison.Ordinal);
+            AssertNoEscapeCharacters(help);
             if (command.Length > 0)
                 Assert.Contains("DESCRIPTION:", help);
         }
@@ -202,9 +203,35 @@ public sealed class HelpTests
         Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
         Assert.True(root.GetProperty("complete").GetBoolean());
         var text = root.GetProperty("data").GetProperty("text").GetString()!;
-        Assert.DoesNotContain("\u001b", text, StringComparison.Ordinal);
+        AssertNoEscapeCharacters(text);
         return text;
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("en-US")]
+    [InlineData("da-DK")]
+    public void EscapeCharacterCheckIsCultureIndependent(string culture)
+    {
+        var previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+            AssertNoEscapeCharacters("DESCRIPTION:\nPlain help text");
+            Assert.Throws<Xunit.Sdk.DoesNotContainException>(() =>
+                AssertNoEscapeCharacters("DESCRIPTION:\n\u001b[31mColored help\u001b[0m")
+            );
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
+
+    // Check code points, not substrings: culture-sensitive collation can treat
+    // an isolated ESC control character as an ignorable (empty) string.
+    private static void AssertNoEscapeCharacters(string text) =>
+        Assert.DoesNotContain('\u001b', text);
 
     private static string Normalize(string text) =>
         Regex.Replace(Regex.Replace(text, @"\x1B\[[0-?]*[ -/]*[@-~]", ""), @"\s+", " ");
