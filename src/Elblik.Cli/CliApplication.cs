@@ -39,6 +39,8 @@ internal static class CliApplication
             new AnsiConsoleSettings
             {
                 Ansi = json ? AnsiSupport.No : AnsiSupport.Detect,
+                // CI profile enrichers can override AnsiSupport.No and add escape sequences.
+                Enrichment = new ProfileEnrichment { UseDefaultEnrichers = !json },
                 Interactive =
                     json || !interactive ? InteractionSupport.No : InteractionSupport.Detect,
                 Out = new AnsiConsoleOutput(json ? buffer : stdout),
